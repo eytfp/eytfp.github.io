@@ -5,3 +5,27 @@
 }
 
 .VPHero .name { font-size: 32px; }
+
+/* ===== 仅"网络安全"侧栏的层级样式（代码审计不受影响）=====
+   层级：网络安全(大类) > 分类文件夹 > 文章（文件夹文章与根目录未分类文章同号）
+   定位：该子树内含 /security/ 开头的文章链接，据此锁定，不误伤 java-audit */
+.VPSidebarItem.level-0:has(a[href^="/security/"]) > .item > .text {
+  font-size: 15px;
+  font-weight: 600;
+}
+/* 分类文件夹名：14px，比大类小、比文章大 */
+.VPSidebarItem.level-0:has(a[href^="/security/"]) .VPSidebarItem.level-1.collapsible > .item > .text {
+  font-size: 14px;
+  font-weight: 500;
+}
+/* 文件夹里的文章：12px */
+.VPSidebarItem.level-0:has(a[href^="/security/"]) .VPSidebarItem.level-2 .text {
+  font-size: 12px;
+}
+/* 根目录未分类文章：12px，且比分类文件夹缩进更深 */
+.VPSidebarItem.level-0:has(a[href^="/security/"]) > .items > .VPSidebarItem.level-1.is-link > .item {
+  padding-left: 20px;
+}
+.VPSidebarItem.level-0:has(a[href^="/security/"]) > .items > .VPSidebarItem.level-1.is-link > .item a .text {
+  font-size: 12px;
+}

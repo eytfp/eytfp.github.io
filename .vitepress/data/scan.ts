@@ -15,14 +15,25 @@ export interface Section {
   group: string
 }
 
-/** 自动扫描：每个大类下的直接子文件夹就是一个分类，文件夹名即显示名。 */
+/**
+ * 自动扫描：每个大类下的直接子文件夹就是一个分类，文件夹名即显示名。
+ * 根目录直接放的 md 也算一类（label 为空表示"根目录文章"），避免漏文章。
+ */
 export function buildSections(root: string): Section[] {
   const out: Section[] = []
   for (const cat of TOP_CATEGORIES) {
     const base = path.join(root, cat.key)
     if (!fs.existsSync(base)) continue
+    // 根目录若有文章（非 index.md），作为该大类的"未分类"section
+    const hasRootPosts = fs.readdirSync(base).some((name) => {
+      if (name === 'index.md' || name.startsWith('.')) return false
+      const dot = name.lastIndexOf('.')
+      const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
+      return OK_EXT.includes(ext)
+    })
+    if (hasRootPosts) out.push({ key: cat.key, label: '', group: cat.key })
     const subs = fs.readdirSync(base, { withFileTypes: true })
-      .filter(d => d.isDirectory() && !d.name.startsWith('.') && d.name !== 'index.md')
+      .filter(d => d.isDirectory() && !d.name.startsWith('.'))
       .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
     for (const sub of subs) {
       out.push({ key: `${cat.key}/${sub.name}`, label: sub.name, group: cat.key })

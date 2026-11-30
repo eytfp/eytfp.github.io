@@ -8,7 +8,7 @@ const BASE = '/'
 
 interface SidebarNode {
   text: string
-  link: string
+  link?: string
   collapsed?: boolean
   items?: SidebarNode[]
 }
@@ -47,10 +47,14 @@ function buildSidebar() {
   const root = process.cwd()
   const sections = buildSections(root)
   return TOP_CATEGORIES.map(cat => {
-    const children = sections
-      .filter(s => s.group === cat.key)
+    const catSections = sections.filter(s => s.group === cat.key)
+    // 根目录文章（label 为空）：直接作为大类的子项，不额外套一层
+    const rootPosts = catSections.filter(s => s.label === '').flatMap(s => sidebarItems(s.key))
+    const children = catSections
+      .filter(s => s.label !== '')
       .map(s => ({ text: s.label, collapsed: false, items: sidebarItems(s.key) }))
-    return { text: cat.label, collapsed: false, items: children }
+    // 子文件夹（分类）在前，根目录文章在后
+    return { text: cat.label, collapsed: false, items: [...children, ...rootPosts] }
   })
 }
 
