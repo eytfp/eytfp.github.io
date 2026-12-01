@@ -1,6 +1,21 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { numLevel, compareNumPath } from '../shared/hierarchy'
+
+/** 取文件首次提交时间（≈写作时间）。用 --follow 追踪重命名，取不到返回 0。 */
+export function gitCreatedAt(root: string, relPath: string): number {
+  try {
+    const out = execFileSync('git', ['log', '--follow', '--diff-filter=A', '--format=%at', '--', relPath], {
+      cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']
+    })
+    const lines = out.trim().split(/\r?\n/).filter(Boolean)
+    const ts = Number(lines[lines.length - 1])
+    return Number.isFinite(ts) && ts > 0 ? ts * 1000 : 0
+  } catch {
+    return 0
+  }
+}
 
 // 顶层大类固定两个；子分类由 buildSections() 自动扫描目录发现。
 // 以后在 java-audit/ 或 security/ 下新建任意子文件夹（用中文名），导航和列表会自动出现。
@@ -65,6 +80,8 @@ export interface ScannedPost extends PostMeta {
   words: number
   /** 预计阅读分钟数 */
   minutes: number
+  /** 首次提交时间（毫秒时间戳，≈写于），取不到为 0 */
+  createdAt: number
 }
 
 function unquote(s: string) {
@@ -164,7 +181,8 @@ export function scanSection(key: string, root: string): ScannedPost[] {
         tags: meta.tags,
         pin: meta.pin,
         words: reading.words,
-        minutes: reading.minutes
+        minutes: reading.minutes,
+        createdAt: gitCreatedAt(root, `${key}/${name}`)
       }
     })
 

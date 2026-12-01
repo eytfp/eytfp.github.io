@@ -21,14 +21,15 @@ const meta = computed(() => {
   if (post?.pin) parts.push('置顶')
   if (post?.minutes) parts.push(`约 ${post.minutes} 分钟`)
   if (post?.tags?.length) parts.push(post.tags.join(' · '))
+  const fmt = (t: number) => new Date(t).toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
+  // 写于 = git 首次提交时间（≈写作时间），更新于 = git 最后提交时间
+  const created = post?.createdAt || 0
   const raw = page.value.lastUpdated
-  if (raw) {
-    const d = new Date(raw)
-    if (!isNaN(d.getTime())) {
-      parts.push(`更新于 ${d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })}`)
-    }
-  }
-  return parts.join('　')
+  const updated = raw ? new Date(raw).getTime() : 0
+  if (created) parts.push(`写于 ${fmt(created)}`)
+  // 写于与更新于同一天（或没有写于）时，不重复显示更新于
+  if (updated && !isNaN(updated) && fmt(updated) !== fmt(created)) parts.push(`更新于 ${fmt(updated)}`)
+  return parts.join('　·　')
 })
 
 function collect() {
