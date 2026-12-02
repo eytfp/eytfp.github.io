@@ -19,7 +19,7 @@ const meta = computed(() => {
   const post = current.value
   const parts: string[] = []
   if (post?.pin) parts.push('置顶')
-  if (post?.minutes) parts.push(`约 ${post.minutes} 分钟`)
+  if (post?.words) parts.push(`约 ${post.words} 字`)
   if (post?.tags?.length) parts.push(post.tags.join(' · '))
   const fmt = (t: number) => new Date(t).toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
   // 写于 = git 首次提交时间（≈写作时间），更新于 = git 最后提交时间

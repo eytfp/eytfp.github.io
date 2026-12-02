@@ -76,9 +76,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           <span class="al-title">
             <span v-if="post.pin" class="al-pin">置顶</span>{{ post.title }}
           </span>
-          <span v-if="post.tags.length || post.minutes" class="al-sub">
+          <span v-if="post.tags.length || post.words" class="al-sub">
             <span v-for="tag in post.tags" :key="tag" class="al-tag">{{ tag }}</span>
-            <span v-if="post.minutes" class="al-minutes">约 {{ post.minutes }} 分钟</span>
+            <span v-if="post.words" class="al-words">约 {{ post.words }} 字</span>
           </span>
         </span>
         <span class="al-action">{{ action(post.ext) }}</span>
@@ -133,7 +133,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .al-pin { font-size: 10px; color: #fff; background: #A32D2D; border-radius: 4px; padding: 1px 5px; margin-right: 6px; vertical-align: 1px; }
 .al-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .al-tag { font-size: 10px; color: var(--vp-c-text-3); background: var(--vp-c-bg-soft); border-radius: 4px; padding: 1px 6px; }
-.al-minutes { font-size: 10px; color: var(--vp-c-text-3); }
+.al-words { font-size: 10px; color: var(--vp-c-text-3); }
 .al-action { font-size: 12px; color: var(--vp-c-text-2); flex: none; }
 .al-preview-btn { font-size: 11px; padding: 3px 8px; border: 1px solid var(--vp-c-brand-3); border-radius: 5px; background: transparent; color: var(--vp-c-brand-1); cursor: pointer; flex: none; }
 .al-preview-btn:hover { background: var(--vp-c-brand-1); color: #fff; }
