@@ -1,7 +1,16 @@
 import { withMermaid } from 'vitepress-plugin-mermaid'
 import fs from 'node:fs'
 import path from 'node:path'
-import { TOP_CATEGORIES, buildSections, OK_ATTACH, scanSection, type ScannedPost } from './data/scan'
+import {
+  TOP_CATEGORIES,
+  buildSections,
+  OK_ATTACH,
+  scanSection,
+  sortPosts,
+  virtualSectionRank,
+  subTopicRank,
+  type ScannedPost
+} from './data/scan'
 import { parentNum } from './shared/hierarchy'
 
 const BASE = '/'
@@ -14,15 +23,13 @@ interface SidebarNode {
 }
 
 // 侧栏树形折叠：父子关系复用 parentNum，与列表页完全同一套逻辑。
-// 有子级的节点用 VitePress 原生 items + collapsed（默认展开，与列表页一致）。
-function sidebarItems(key: string): SidebarNode[] {
-  const posts = scanSection(key, process.cwd())
-  const nums = new Set(posts.map(p => p.num))
+function postsToSidebarNodes(rawPosts: ScannedPost[]): SidebarNode[] {
+  const posts = sortPosts(rawPosts)
+  const nums = new Set(posts.map(p => p.num).filter(Boolean))
   const byParent = new Map<string, ScannedPost[]>()
 
   for (const p of posts) {
     const parent = parentNum(p.num)
-    // 父级不存在（如只有 1.1 没有 1）时提升为顶层，避免文章消失
     const pk = parent && nums.has(parent) ? parent : ''
     if (!byParent.has(pk)) byParent.set(pk, [])
     byParent.get(pk)!.push(p)
@@ -31,7 +38,6 @@ function sidebarItems(key: string): SidebarNode[] {
   const build = (pk: string): SidebarNode[] =>
     (byParent.get(pk) || []).map((p) => {
       const base = p.num ? `${p.pin ? '📌 ' : ''}${p.num}-${p.title}` : `${p.pin ? '📌 ' : ''}${p.title}`
-      // 无编号文章不可能有子级，直接不给 items，也避免 build('') 自递归
       const children = p.num ? build(p.num) : []
       return children.length
         ? { text: base, link: p.url, collapsed: false, items: children }
@@ -41,20 +47,63 @@ function sidebarItems(key: string): SidebarNode[] {
   return build('')
 }
 
-// 构建时自动扫描目录生成左侧导航：两大类固定，子分类由文件夹自动生成。
-// 以后在 java-audit/ 或 security/ 下新建中文子文件夹，导航自动多一项，无需改代码。
+// 构建时自动扫描目录生成左侧导航，并同步虚拟分组（如 Web 安全提级与内网并列，「其它」内再按小专题分组）
 function buildSidebar() {
   const root = process.cwd()
   const sections = buildSections(root)
+
   return TOP_CATEGORIES.map(cat => {
-    const catSections = sections.filter(s => s.group === cat.key)
-    // 根目录文章（label 为空）：直接作为大类的子项，不额外套一层
-    const rootPosts = catSections.filter(s => s.label === '').flatMap(s => sidebarItems(s.key))
-    const children = catSections
-      .filter(s => s.label !== '')
-      .map(s => ({ text: s.label, collapsed: false, items: sidebarItems(s.key) }))
-    // 子文件夹（分类）在前，根目录文章在后
-    return { text: cat.label, collapsed: false, items: [...children, ...rootPosts] }
+    const catPosts = sections
+      .filter(s => s.group === cat.key)
+      .flatMap(s => scanSection(s.key, root))
+
+    const rootPosts = catPosts.filter(p => p.virtualSection === '')
+    const byVirtual = new Map<string, ScannedPost[]>()
+    for (const p of catPosts) {
+      if (!p.virtualSection) continue
+      if (!byVirtual.has(p.virtualSection)) byVirtual.set(p.virtualSection, [])
+      byVirtual.get(p.virtualSection)!.push(p)
+    }
+
+    const virtualNames = Array.from(byVirtual.keys()).sort((a, b) => {
+      const ra = virtualSectionRank(cat.key, a)
+      const rb = virtualSectionRank(cat.key, b)
+      return ra !== rb ? ra - rb : a.localeCompare(b, 'zh-CN')
+    })
+
+    const children: SidebarNode[] = virtualNames.map(vName => {
+      const groupPosts = byVirtual.get(vName)!
+      const hasSubTopics = groupPosts.some(p => Boolean(p.subTopic))
+      if (!hasSubTopics) {
+        return { text: vName, collapsed: false, items: postsToSidebarNodes(groupPosts) }
+      }
+      const bySub = new Map<string, ScannedPost[]>()
+      for (const p of groupPosts) {
+        const st = p.subTopic || '综合笔记'
+        if (!bySub.has(st)) bySub.set(st, [])
+        bySub.get(st)!.push(p)
+      }
+      const subNames = Array.from(bySub.keys()).sort((a, b) => {
+        const ra = subTopicRank(a)
+        const rb = subTopicRank(b)
+        return ra !== rb ? ra - rb : a.localeCompare(b, 'zh-CN')
+      })
+      return {
+        text: vName,
+        collapsed: false,
+        items: subNames.map(st => ({
+          text: st,
+          collapsed: false,
+          items: postsToSidebarNodes(bySub.get(st)!)
+        }))
+      }
+    })
+
+    return {
+      text: cat.label,
+      collapsed: false,
+      items: [...children, ...postsToSidebarNodes(rootPosts)]
+    }
   })
 }
 
@@ -99,7 +148,7 @@ function tokenizeForCJK(text: string): string[] {
 
 export default withMermaid({
   title: '安全学习之路',
-  description: 'Java 代码审计与网络安全学习笔记',
+  description: '主攻 Java 代码审计，兼修内网渗透与 Web 安全实战笔记',
   lang: 'zh-CN',
   base: BASE,
   cleanUrls: true,
@@ -107,15 +156,13 @@ export default withMermaid({
   ignoreDeadLinks: [/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$|\?|#)/],
   markdown: {
     config: (md) => {
-      // 文章页自动插入内联目录；分类页/首页不插入。
-      // 多个一级标题（长文分章节）→ 目录放正文最前面；只有一个（或无）→ 放在第一个标题后。
+      // 文章页自动插入元信息与可折叠目录；分类页/首页不插入。
       md.core.ruler.push('auto-inline-toc', (state) => {
         const rel = (state.env.relativePath || '').replace(/\\/g, '/')
         const isArticle = TOP_CATEGORIES.some(c => rel.startsWith(`${c.key}/`)) && !rel.endsWith('/index.md')
         if (!isArticle) return true
         const open = new state.Token('html_inline', '', 0)
         open.content = '<InlineToc />'
-        // 统计 h1 数量
         let h1Count = 0
         let firstH1Close = -1
         for (let i = 0; i < state.tokens.length; i++) {
@@ -136,13 +183,16 @@ export default withMermaid({
     }
   },
   head: [
-    ['meta', { name: 'theme-color', content: '#185FA5' }]
+    ['meta', { name: 'theme-color', content: '#1D4ED8' }]
   ],
   themeConfig: {
     nav: [
       { text: '首页', link: '/' },
       { text: '代码审计', link: '/java-audit/' },
       { text: '网络安全', link: '/security/' }
+    ],
+    socialLinks: [
+      { icon: 'github', link: 'https://github.com/eytfp' }
     ],
     search: {
       provider: 'local',
@@ -173,13 +223,19 @@ export default withMermaid({
       }
     },
     docFooter: { prev: '上一篇', next: '下一篇' },
-    outline: false,
+    outline: {
+      level: [1, 3],
+      label: '本页目录'
+    },
     sidebar: buildSidebar(),
     lastUpdated: {
       text: '更新于',
       formatOptions: { year: 'numeric', month: '2-digit', day: '2-digit' }
     },
-    footer: { message: '内容可能有些错误，多多包涵', copyright: 'Copyright © 2026 eytfp' }
+    footer: {
+      message: '主攻 Java 代码审计 · 兼修内网渗透与 Web 安全',
+      copyright: 'Copyright © 2026 eytfp'
+    }
   },
   vite: { plugins: [copyAttachments()] }
 })

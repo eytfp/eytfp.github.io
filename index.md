@@ -2,25 +2,15 @@
 layout: home
 hero:
   name: 安全学习之路
-  text: 记录 Java 代码审计与网络安全的学习过程
-  tagline: 内容可能有些错误，多多包涵
+  text: 主攻 Java 代码审计
+  tagline: 聚焦开源系统漏洞审计与底层机制沉淀，兼修内网渗透与 Web 安全实践
   actions:
     - theme: brand
-      text: 开始阅读 →
+      text: 进入代码审计 →
       link: /java-audit/
-features:
-  - icon: ☕
-    title: Java 代码审计
-    details: Java 代码审计的学习记录，从入门开始。内容仅代表个人理解，准确性有待考究，欢迎指正。
-    link: /java-audit/
-  - icon: 🏰
-    title: 网络安全
-    details: 内网、Web、CTF 等各类安全笔记，持续更新中。
-    link: /security/
+    - theme: alt
+      text: 查看精选实战
+      link: '#featured'
 ---
 
-## 全部文章
-
-<ArticleList />
-
-> 文章按文件名开头的数字排序，标题跟在编号后面。Markdown 文章可在线阅读，层级编号会自动生成可折叠目录。
+<HomeShowcase />
