@@ -22,10 +22,23 @@ function sectionRank(group: string, label: string): number {
 }
 
 function subTopicRank(sub: string): number {
-  if (sub === 'Python 渗透编程') return 1
-  if (sub === 'Kali 基础') return 2
+  if (sub === 'Kali 基础') return 1
+  if (sub === 'Python 渗透编程') return 2
   if (sub === '综合笔记') return 90
   return 50
+}
+
+function tagRank(tag: string): number {
+  const order: Record<string, number> = {
+    '理论基础': 1,
+    '漏洞实战': 2,
+    '内网': 1,
+    'Web': 2,
+    'Kali': 3,
+    'Python': 4,
+    '综合': 90
+  }
+  return order[tag] ?? 50
 }
 
 interface SubGroup {
@@ -51,7 +64,12 @@ const tagStats = computed(() => {
     }
   }
   return Array.from(counts.entries())
-    .sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0].localeCompare(b[0], 'zh-CN')))
+    .sort((a, b) => {
+      const ra = tagRank(a[0])
+      const rb = tagRank(b[0])
+      if (ra !== rb) return ra - rb
+      return b[1] !== a[1] ? b[1] - a[1] : a[0].localeCompare(b[0], 'zh-CN')
+    })
     .map(([name, count]) => ({ name, count }))
 })
 

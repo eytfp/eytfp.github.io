@@ -93,7 +93,7 @@ function buildSidebar() {
         collapsed: false,
         items: subNames.map(st => ({
           text: st,
-          collapsed: false,
+          collapsed: st === 'Python 渗透编程',
           items: postsToSidebarNodes(bySub.get(st)!)
         }))
       }

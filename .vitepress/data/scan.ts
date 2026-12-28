@@ -92,6 +92,8 @@ export interface ScannedPost extends PostMeta {
   /** 层级：小数点后的位数，1=0 / 1.1=1 / 1.11=2，用于列表与导航缩进 */
   level: number
   title: string
+  /** 正文首个一级标题（供无编号文章提取隐含序数，如 2-Socket / 第4篇） */
+  h1Title?: string
   fileName: string
   ext: string
   /** 物理目录 key（如 java-audit/实践、security/其它） */
@@ -219,19 +221,28 @@ function parseChineseNum(str: string): number {
   return val
 }
 
-/** 从无编号文章标题中提取隐含序数（第一篇/第二篇、_01_/_02_、上/中/下等）。未命中返回 null。 */
+/** 从无编号文章标题或正文 H1 中提取隐含序数（第一篇/第二篇、2-xxx、_01_/_02_、上/中/下等）。未命中返回 null。 */
 export function extractTitleOrder(title: string): number | null {
   const cnMatch = title.match(/第\s*([零一二两三四五六七八九十\d]+)\s*[篇章节讲回集部]/)
   if (cnMatch) {
     const n = parseChineseNum(cnMatch[1])
     if (n > 0) return n
   }
+  const headNum = title.match(/^(\d{1,3})\s*[-－—、.]\s*\S/)
+  if (headNum) return Number(headNum[1])
   const sepNum = title.match(/(?:^|[_\-\s])0*(\d{1,3})(?:[_\-\s]|$)/)
   if (sepNum) return Number(sepNum[1])
   if (/[（(\s_-]上[）)\s_-]?$/.test(title)) return 1
   if (/[（(\s_-]中[）)\s_-]?$/.test(title)) return 2
   if (/[（(\s_-]下[）)\s_-]?$/.test(title)) return 3
   return null
+}
+
+/** 读取文章正文第一个 `# ` 一级标题文本 */
+function readFirstH1(text: string): string {
+  const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '')
+  const m = body.match(/^#\s+(.+?)\s*$/m)
+  return m ? m[1].trim() : ''
 }
 
 /** 统计中文字数与英文词数：中文按 400 字/分钟，英文按 200 词/分钟。 */
@@ -259,18 +270,18 @@ export function parseFileName(fileName: string) {
  * 智能排序规则：
  * 1. 置顶优先；
  * 2. 带开头数字编号的按小数点树前序（1 → 1.1 → 1.2 → 2）；
- * 3. 无开头数字编号的：先按标题内隐含序数（第一篇 < 第二篇，01 < 02），
+ * 3. 无开头数字编号的：先按文件名或正文首个 H1 的隐含序数（第一篇 < 第二篇，2-Socket < 3-多线程，01 < 02），
  *    再按首次写作时间（createdAt）从早到晚正序，最后按自然字符串兜底。
  */
-export function sortPosts<T extends { num: string; title: string; pin: boolean; createdAt?: number }>(items: T[]): T[] {
+export function sortPosts<T extends { num: string; title: string; h1Title?: string; pin: boolean; createdAt?: number }>(items: T[]): T[] {
   return [...items].sort((a, b) => {
     if (a.pin !== b.pin) return a.pin ? -1 : 1
     if (a.num || b.num) {
       const c = compareNumPath(a.num, b.num)
       if (c !== 0) return c
     } else {
-      const oa = extractTitleOrder(a.title)
-      const ob = extractTitleOrder(b.title)
+      const oa = extractTitleOrder(a.title) ?? (a.h1Title ? extractTitleOrder(a.h1Title) : null)
+      const ob = extractTitleOrder(b.title) ?? (b.h1Title ? extractTitleOrder(b.h1Title) : null)
       if (oa !== null && ob !== null && oa !== ob) return oa - ob
       if (oa !== null && ob === null) return -1
       if (oa === null && ob !== null) return 1
@@ -300,10 +311,10 @@ export function virtualSectionRank(group: string, label: string): number {
   return 50
 }
 
-/** 「其它」内部小专题显示顺序 */
+/** 「其它」内部小专题显示顺序：Kali 基础在上，Python 渗透编程在下 */
 export function subTopicRank(subTopic: string): number {
-  if (subTopic === 'Python 渗透编程') return 1
-  if (subTopic === 'Kali 基础') return 2
+  if (subTopic === 'Kali 基础') return 1
+  if (subTopic === 'Python 渗透编程') return 2
   if (subTopic === '综合笔记') return 90
   return 50
 }
@@ -331,9 +342,11 @@ export function scanSection(key: string, root: string): ScannedPost[] {
       const meta = p.ext === 'md'
         ? readMeta(full)
         : { pin: false, featured: false, summary: '', tags: [] as string[] }
+      const rawText = p.ext === 'md' ? fs.readFileSync(full, 'utf8') : ''
       const reading = p.ext === 'md'
-        ? countReading(fs.readFileSync(full, 'utf8'))
+        ? countReading(rawText)
         : { words: 0, minutes: 0 }
+      const h1Title = p.ext === 'md' ? readFirstH1(rawText) : ''
       const relNoExt = `${key}/${p.base}`
       const featIdx = FEATURED_POSTS.findIndex(
         f => f.match.replace(/\.md$/i, '') === relNoExt
@@ -351,6 +364,7 @@ export function scanSection(key: string, root: string): ScannedPost[] {
         num: p.num,
         level: numLevel(p.num),
         title: p.title,
+        h1Title,
         fileName: name,
         ext: p.ext,
         category: key,
