@@ -55,7 +55,7 @@ function buildSidebar() {
   return TOP_CATEGORIES.map(cat => {
     const catPosts = sections
       .filter(s => s.group === cat.key)
-      .flatMap(s => scanSection(s.key, root))
+      .flatMap(s => scanSection(s.key, root, s))
 
     const rootPosts = catPosts.filter(p => p.virtualSection === '')
     const byVirtual = new Map<string, ScannedPost[]>()
@@ -93,7 +93,7 @@ function buildSidebar() {
         collapsed: false,
         items: subNames.map(st => ({
           text: st,
-          collapsed: st === 'Python 渗透编程',
+          collapsed: st === 'Python渗透编程',
           items: postsToSidebarNodes(bySub.get(st)!)
         }))
       }

@@ -32,8 +32,8 @@ export function gitUpdatedAt(root: string, relPath: string): number {
   }
 }
 
-// 顶层大类固定两个；子分类由 buildSections() 自动扫描目录发现。
-// 以后在 java-audit/ 或 security/ 下新建任意子文件夹（用中文名），导航和列表会自动出现。
+// 顶层大类固定两个；下面最多自动发现两级中文子文件夹（如 security/其它/Kali基础）。
+// 硬盘目录与网页分组 1:1 对应，放进哪个目录就归哪一类，无需改代码。
 export const TOP_CATEGORIES = [
   { key: 'java-audit', label: '代码审计' },
   { key: 'security', label: '网络安全' }
@@ -41,40 +41,80 @@ export const TOP_CATEGORIES = [
 
 const GROUP_LABELS = new Map(TOP_CATEGORIES.map(c => [c.key, c.label]))
 
+export const OK_ATTACH = ['pdf', 'doc', 'docx']
+export const OK_EXT = ['md', ...OK_ATTACH]
+
 export interface Section {
+  /** 相对仓库根目录的物理路径，如 java-audit/实践、security/其它/Kali基础 */
   key: string
+  /** 末级目录名（根目录文章为空） */
   label: string
+  /** 顶层大类 key（java-audit / security） */
   group: string
+  /** 一级展示分组（如 理论 / 实践 / 内网 / Web安全 / 其它） */
+  virtualSection: string
+  /** 二级子专题（如 Kali基础 / Python渗透编程；无二级目录则为空） */
+  subTopic: string
+}
+
+function dirHasPosts(dir: string): boolean {
+  if (!fs.existsSync(dir)) return false
+  return fs.readdirSync(dir).some((name) => {
+    if (name === 'index.md' || name.startsWith('.')) return false
+    const dot = name.lastIndexOf('.')
+    const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
+    return OK_EXT.includes(ext)
+  })
 }
 
 /**
- * 自动扫描：每个大类下的直接子文件夹就是一个分类，文件夹名即显示名。
- * 根目录直接放的 md 也算一类（label 为空表示"根目录文章"），避免漏文章。
+ * 自动扫描每个大类下的最多两级中文子文件夹：
+ * - 大类根目录直接放的文章：virtualSection=''，subTopic=''
+ * - 一级子文件夹（如 security/Web安全）：virtualSection='Web安全'，subTopic=''
+ * - 二级子文件夹（如 security/其它/Kali基础）：virtualSection='其它'，subTopic='Kali基础'
+ * - 若某一级文件夹下同时有二级文件夹和零散文章，零散文章归入 subTopic='综合笔记'
  */
 export function buildSections(root: string): Section[] {
   const out: Section[] = []
   for (const cat of TOP_CATEGORIES) {
     const base = path.join(root, cat.key)
     if (!fs.existsSync(base)) continue
-    const hasRootPosts = fs.readdirSync(base).some((name) => {
-      if (name === 'index.md' || name.startsWith('.')) return false
-      const dot = name.lastIndexOf('.')
-      const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
-      return OK_EXT.includes(ext)
-    })
-    if (hasRootPosts) out.push({ key: cat.key, label: '', group: cat.key })
-    const subs = fs.readdirSync(base, { withFileTypes: true })
+
+    if (dirHasPosts(base)) {
+      out.push({ key: cat.key, label: '', group: cat.key, virtualSection: '', subTopic: '' })
+    }
+
+    const level1Dirs = fs.readdirSync(base, { withFileTypes: true })
       .filter(d => d.isDirectory() && !d.name.startsWith('.'))
       .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
-    for (const sub of subs) {
-      out.push({ key: `${cat.key}/${sub.name}`, label: sub.name, group: cat.key })
+
+    for (const d1 of level1Dirs) {
+      const p1 = path.join(base, d1.name)
+      const k1 = `${cat.key}/${d1.name}`
+      const level2Dirs = fs.readdirSync(p1, { withFileTypes: true })
+        .filter(d => d.isDirectory() && !d.name.startsWith('.'))
+        .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
+
+      if (level2Dirs.length > 0) {
+        if (dirHasPosts(p1)) {
+          out.push({ key: k1, label: d1.name, group: cat.key, virtualSection: d1.name, subTopic: '综合笔记' })
+        }
+        for (const d2 of level2Dirs) {
+          out.push({
+            key: `${k1}/${d2.name}`,
+            label: d2.name,
+            group: cat.key,
+            virtualSection: d1.name,
+            subTopic: d2.name
+          })
+        }
+      } else {
+        out.push({ key: k1, label: d1.name, group: cat.key, virtualSection: d1.name, subTopic: '' })
+      }
     }
   }
   return out
 }
-
-export const OK_ATTACH = ['pdf', 'doc', 'docx']
-export const OK_EXT = ['md', ...OK_ATTACH]
 
 export interface PostMeta {
   /** 置顶文章排在同级最前面 */
@@ -96,19 +136,19 @@ export interface ScannedPost extends PostMeta {
   h1Title?: string
   fileName: string
   ext: string
-  /** 物理目录 key（如 java-audit/实践、security/其它） */
+  /** 物理目录 key（如 java-audit/实践、security/其它/Kali基础） */
   category: string
   /** 顶层大类 key（java-audit / security） */
   group: string
   /** 顶层大类中文名 */
   groupLabel: string
-  /** 物理子分类文件夹名（根目录文章为空） */
+  /** 物理末级文件夹名（根目录文章为空） */
   sectionLabel: string
-  /** 逻辑展示分组（允许不新建物理目录而将 Web 安全等提级展示） */
+  /** 一级展示分组名（如 理论 / 实践 / 内网 / Web安全 / 其它） */
   virtualSection: string
-  /** 逻辑展示分组内的子专题（如「其它」下的 Python 渗透编程 / Kali 基础） */
+  /** 二级子专题名（如 Kali基础 / Python渗透编程） */
   subTopic: string
-  /** 供详情页展示的完整分类文案，如「网络安全 · Web 安全」 */
+  /** 供详情页展示的完整分类文案，如「网络安全 · Web安全」 */
   displayCategory: string
   /** 精选卡片徽章 */
   badge: string
@@ -174,30 +214,6 @@ export function readMeta(filePath: string): PostMeta {
     }
   }
   return { pin, featured, summary, tags: Array.from(new Set(tags)) }
-}
-
-/**
- * 虚拟分组规则：硬盘里保持 security/其它 不建多余文件夹，
- * 前端与侧栏自动把 Web 安全提级与「内网」并列，其余归在「其它」内按小专题分组。
- */
-export function resolveVirtualGroup(category: string, sectionLabel: string, title: string): {
-  virtualSection: string
-  subTopic: string
-} {
-  if (category === 'security/其它') {
-    const t = title.toLowerCase()
-    if (t.includes('sqli') || t.includes('web') || t.includes('xss') || t.includes('csrf') || t.includes('ssrf')) {
-      return { virtualSection: 'Web 安全', subTopic: '' }
-    }
-    if (t.includes('python') || t.includes('socket') || t.includes('scapy') || t.includes('多线程') || t.includes('渗透测试常用库')) {
-      return { virtualSection: '其它', subTopic: 'Python 渗透编程' }
-    }
-    if (t.includes('kali')) {
-      return { virtualSection: '其它', subTopic: 'Kali 基础' }
-    }
-    return { virtualSection: '其它', subTopic: '综合笔记' }
-  }
-  return { virtualSection: sectionLabel, subTopic: '' }
 }
 
 /** 把常见中文数字（一~九十九）转为数值，用于解决「第二篇」排在「第一篇」前面的拼音排序 Bug。 */
@@ -294,7 +310,7 @@ export function sortPosts<T extends { num: string; title: string; h1Title?: stri
   })
 }
 
-/** 逻辑大分组显示顺序：代码审计保持「理论 → 实践」；网络安全突出「内网 → Web 安全 → 其它」。 */
+/** 一级分组显示顺序：代码审计保持「理论 → 实践」；网络安全突出「内网 → Web安全 → 其它」。 */
 export function virtualSectionRank(group: string, label: string): number {
   if (group === 'java-audit') {
     if (label === '理论') return 1
@@ -303,7 +319,7 @@ export function virtualSectionRank(group: string, label: string): number {
   }
   if (group === 'security') {
     if (label === '内网') return 1
-    if (label === 'Web 安全') return 2
+    if (label === 'Web安全') return 2
     if (label === '其它') return 90
     if (label === '') return 99
     return 50
@@ -311,22 +327,24 @@ export function virtualSectionRank(group: string, label: string): number {
   return 50
 }
 
-/** 「其它」内部小专题显示顺序：Kali 基础在上，Python 渗透编程在下 */
+/** 「其它」内部二级目录显示顺序：Kali基础 在上，Python渗透编程 在下 */
 export function subTopicRank(subTopic: string): number {
-  if (subTopic === 'Kali 基础') return 1
-  if (subTopic === 'Python 渗透编程') return 2
+  if (subTopic === 'Kali基础') return 1
+  if (subTopic === 'Python渗透编程') return 2
   if (subTopic === '综合笔记') return 90
   return 50
 }
 
-export function scanSection(key: string, root: string): ScannedPost[] {
+export function scanSection(key: string, root: string, secHint?: Partial<Section>): ScannedPost[] {
   const dir = path.join(root, key)
   if (!fs.existsSync(dir)) return []
 
-  const slash = key.indexOf('/')
-  const group = slash > 0 ? key.slice(0, slash) : key
-  const sectionLabel = slash > 0 ? key.slice(slash + 1) : ''
+  const parts = key.split('/').filter(Boolean)
+  const group = secHint?.group || parts[0] || key
   const groupLabel = GROUP_LABELS.get(group) || group
+  const virtualSection = secHint?.virtualSection ?? (parts[1] || '')
+  const subTopic = secHint?.subTopic ?? (parts[2] || '')
+  const sectionLabel = secHint?.label ?? (parts[parts.length - 1] === group ? '' : parts[parts.length - 1])
 
   const items = fs.readdirSync(dir)
     .filter((name) => {
@@ -352,14 +370,13 @@ export function scanSection(key: string, root: string): ScannedPost[] {
         f => f.match.replace(/\.md$/i, '') === relNoExt
       )
       const featCfg = featIdx >= 0 ? FEATURED_POSTS[featIdx] : null
-      const { virtualSection, subTopic } = resolveVirtualGroup(key, sectionLabel, p.title)
       const displayCategory = subTopic
         ? `${groupLabel} · ${subTopic}`
         : (virtualSection ? `${groupLabel} · ${virtualSection}` : groupLabel)
       const createdAt = gitCreatedAt(root, `${key}/${name}`)
       const updatedAt = gitUpdatedAt(root, `${key}/${name}`) || createdAt
+      const resolvedTags = meta.tags.length ? meta.tags : inferAutoTags(key)
 
-      const resolvedTags = meta.tags.length ? meta.tags : inferAutoTags(key, p.title)
       return {
         num: p.num,
         level: numLevel(p.num),

@@ -14,7 +14,7 @@ function sectionRank(group: string, label: string): number {
   }
   if (group === 'security') {
     if (label === '内网') return 1
-    if (label === 'Web 安全') return 2
+    if (label === 'Web安全') return 2
     if (label === '其它') return 90
     return 50
   }
@@ -22,8 +22,8 @@ function sectionRank(group: string, label: string): number {
 }
 
 function subTopicRank(sub: string): number {
-  if (sub === 'Kali 基础') return 1
-  if (sub === 'Python 渗透编程') return 2
+  if (sub === 'Kali基础') return 1
+  if (sub === 'Python渗透编程') return 2
   if (sub === '综合笔记') return 90
   return 50
 }

@@ -19,7 +19,7 @@ const auditStats = computed(() => {
 const secStats = computed(() => {
   const list = posts.filter(p => p.group === 'security')
   const intranet = list.filter(p => p.virtualSection === '内网').length
-  const web = list.filter(p => p.virtualSection === 'Web 安全').length
+  const web = list.filter(p => p.virtualSection === 'Web安全').length
   const other = list.filter(p => p.virtualSection === '其它').length
   return { total: list.length, intranet, web, other }
 })
@@ -86,7 +86,7 @@ function fmtDate(ts: number) {
         <div class="hs-track-foot">
           <div class="hs-track-subs">
             <span class="hs-sub-pill">内网 · {{ secStats.intranet }}</span>
-            <span v-if="secStats.web" class="hs-sub-pill">Web 安全 · {{ secStats.web }}</span>
+            <span v-if="secStats.web" class="hs-sub-pill">Web安全 · {{ secStats.web }}</span>
             <span v-if="secStats.other" class="hs-sub-pill">其它 · {{ secStats.other }}</span>
           </div>
           <span class="hs-track-arrow">浏览笔记 →</span>
