@@ -104,7 +104,7 @@ mkdir -m 700 private            # 建的同时指定权限
 mkdir -v dir1 dir2              # 显示创建过程
 ```
 
-花括号展开由 bash 完成，会在命令执行前展开成三个独立参数，比循环写 `mkdir` 简洁。注意它和通配符不是一回事：`{}` 里面的内容不要求已存在。
+花括号展开由当前 Shell（zsh 或 bash）完成，会在命令执行前展开成三个独立参数，比循环写 `mkdir` 简洁。注意它和通配符不是一回事：`{}` 里面的内容不要求已存在。
 
 `touch` 有两个用途，创建空文件和更新时间戳：
 
@@ -215,7 +215,7 @@ df /home /tmp
 
 两行的 `Filesystem` 相同就是同一分区。
 
-`mv` 默认静默覆盖同名文件，而且不提示。交互式使用时建议在 `~/.bashrc` 里给常用的危险命令加保护：
+`mv` 默认静默覆盖同名文件，而且不提示。交互式使用时可以在 `~/.zshrc`（bash 环境为 `~/.bashrc`）里给常用的危险命令加保护：
 
 ```bash
 alias cp='cp -i'
@@ -383,7 +383,7 @@ find / -nouser -o -nogroup 2>/dev/null    # 无主文件
 find /tmp -name "*.log" -delete
 find /home -name "*.sh" -exec ls -l {} \;
 find /home -name "*.sh" -exec chmod +x {} +
-find /data -type f -print0 | xargs -0 grep -l "password"
+find /etc -type f -print0 2>/dev/null | xargs -0 grep -l "kali" 2>/dev/null | head
 ```
 
 `-exec` 结尾的 `\;` 表示每个结果执行一次，`+` 表示把结果攒起来一次执行，后者在结果很多时明显更快。`{}` 是占位符，表示当前文件路径。
@@ -393,7 +393,7 @@ find /data -type f -print0 | xargs -0 grep -l "password"
 文件名可能含空格和换行，用 `-print0` 配合 `xargs -0` 才不会切错：
 
 ```bash
-find /data -type f -print0 | xargs -0 rm -f
+find /tmp/test_clean -type f -print0 | xargs -0 rm -f
 ```
 
 ### 8.5 几个常用组合
@@ -429,7 +429,7 @@ find /var/www -name ".git" -prune -o -type f -name "*.php" -print
 多个排除项写成括号表达式，括号在 shell 里有特殊含义，必须转义：
 
 ```bash
-find /data -type d \( -name ".git" -o -name "node_modules" -o -name "vendor" \) -prune \
+find /var/www -type d \( -name ".git" -o -name "node_modules" -o -name "vendor" \) -prune \
   -o -type f -name "*.conf" -print
 ```
 
@@ -449,13 +449,13 @@ find /var/www -type f -name "*.php" -mtime -3 -print
 
 ## 九、快速索引：locate、which、whereis、type
 
-`locate` 读预先建好的数据库，速度极快，但新建的文件查不到：
+`locate`（Kali 2026 由 `plocate` 提供，若未预装可执行 `sudo apt install -y plocate`）读预先建好的数据库，速度极快，但刚新建的文件需更新索引后才能查到：
 
 ```bash
-locate passwd
+sudo updatedb                # 先刷新索引数据库
+locate passwd | head
 locate -i rockyou.txt
-locate -b "\rockyou.txt"     # 只匹配文件名部分
-sudo updatedb                # 更新数据库
+locate -b '\rockyou.txt'     # 只匹配文件名部分
 ```
 
 `-b` 只匹配路径最后一段，`\` 是防止通配符被 shell 处理。数据库更新默认每天跑一次，急用就手动 `updatedb`。
@@ -473,11 +473,10 @@ command -v nmap        # 脚本里推荐，不依赖别名
 
 `type` 是 shell 内建，能识别别名和函数，`which` 只查 PATH，所以给 `ls` 这类被别名覆盖的命令做判断时，`type` 的答案才准。
 
-装了两个版本却总调用旧的，常见原因是 bash 缓存了命令路径：
+装了两个版本却总调用旧的，常见原因是 Shell 缓存了命令路径：
 
 ```bash
-hash -r        # 清空缓存
-hash -d python3
+hash -r        # 清空路径缓存（zsh 与 bash 通用；zsh 中也可用 rehash）
 ```
 
 ---
@@ -488,9 +487,9 @@ hash -d python3
 ls *.txt          # 任意字符，不含开头的点
 ls ?.txt          # 单个字符
 ls [abc]*.txt     # 以 a、b 或 c 开头
-ls [!a]*.txt      # 不以 a 开头
+ls [^a]*.txt      # 不以 a 开头（zsh 与 bash 通用；zsh 下直接写 [!a] 会触发历史展开报错）
 ls {a,b,c}.txt    # 花括号展开，列三个名字
-ls **/*.md        # 需要开启 globstar
+ls **/*.md        # 递归匹配各级子目录（Kali 默认 zsh 直接支持，bash 需开启 globstar）
 ```
 
 `*` 不匹配以点开头的隐藏文件，这是"备份时漏掉 `.env`"的常见原因。要包含隐藏文件，得显式写 `.*`（同时会匹配 `.` 和 `..`，注意副作用），或者用 `find`。

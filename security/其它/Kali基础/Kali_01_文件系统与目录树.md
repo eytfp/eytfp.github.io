@@ -10,9 +10,9 @@
 
 Linux 发行版众多，目录布局却基本一致，原因是大家都遵循 FHS（Filesystem Hierarchy Standard）。它不规定具体文件名，只规定"哪类文件该放哪个目录"。理解 FHS，可以抓住三组对立关系。
 
-**静态与动态。** 安装完就不再变的程序、库、文档属于静态数据，放在 `/usr`，比如sqlmap就在/usr/share/sqlmap/；运行中不断写入的日志、缓存、数据库属于动态数据，放在 `/var`，比如/var/www/html/。这条线决定了一个目录是否可写、是否需要备份。
+**静态与动态。** 安装完就不再变的程序、库、文档属于静态数据，放在 `/usr`，比如 `sqlmap` 就在 `/usr/share/sqlmap/`；运行中不断写入的日志、缓存、数据库属于动态数据，放在 `/var`，比如 `/var/www/html/`。这条线决定了一个目录是否可写、是否需要备份。
 
-**系统级与用户级。** 所有用户共用的配置在 `/etc`，单个用户私有的数据在 `/home/用户名`，kali的目录就是/home/Kali。同一个程序，系统级配置和用户级配置经常同时存在，加载顺序是系统级先、用户级后，用户级覆盖系统级。
+**系统级与用户级。** 所有用户共用的配置在 `/etc`，单个用户私有的数据在 `/home/用户名`，默认普通用户 `kali` 的主目录就是 `/home/kali`（Linux 路径严格区分大小写）。同一个程序，系统级配置和用户级配置经常同时存在，加载顺序是系统级先、用户级后，用户级覆盖系统级。
 
 **可共享与本机专属。** `/usr` 在历史上允许挂载为只读并被多台机器共享，所以它不能存放任何与主机相关的信息；主机名、IP、密钥这类内容必须落在 `/etc` 或 `/var`。
 
@@ -109,7 +109,7 @@ ls /etc/apt/sources.list.d/
 
 ![image-20261207141726811](https://cdn.jsdelivr.net/gh/eytfp/Bed/img/image-20261207141726811.png)
 
-`apt update` 报 404 或签名错误时，先看这两个位置有没有过期或冲突的源。
+`apt update` 报 404 或签名错误时，先看这两个位置有没有过期或冲突的源（Kali 2026 默认使用 `/etc/apt/sources.list.d/kali.sources` 的 deb822 格式配置，`/etc/apt/sources.list` 通常只留注释或为空）。
 
 ### 2.2 /usr：程序与共享数据
 
@@ -151,25 +151,25 @@ dpkg -S "$(which nmap)"
 | `/var/tmp` | 重启后仍保留的临时文件 | 可以删 |
 | `/var/www` | Web 服务根目录，装 Apache 后出现 | 视站点而定 |
 
-日志是排查问题的主要入口，几个位置先记住：
+日志是排查问题的主要入口。需要注意 Kali 2026（基于新版 Debian）默认不再预装 `rsyslog`，系统与 SSH 认证日志统一由 `systemd-journald` 接管，`/var/log` 下主要存放 `apt`、`dpkg.log`、`apache2` 等应用自身的文本日志：
 
 ```bash
 ls -lh /var/log/
-sudo tail -f /var/log/syslog
-sudo tail -f /var/log/auth.log
+sudo journalctl -f                      # 实时查看系统全局日志（替代传统 /var/log/syslog）
+sudo journalctl -u ssh -n 10 --no-pager # 查看 SSH 登录与认证记录
 ```
 
-Debian 系里认证相关的记录在 `auth.log`，登录失败、`sudo` 提权、`su` 切换都会写进去：
+在装有 `rsyslog` 的靶机或旧系统上，认证记录会落盘到 `/var/log/auth.log`（登录失败、`sudo` 提权、`su` 切换都会写进去），可直接用 `grep` 检索；Kali 2026 本机则直接过滤 `journalctl`：
 
 ```bash
-sudo grep "Failed password" /var/log/auth.log | tail -n 5
-sudo grep "sudo:" /var/log/auth.log | tail -n 5
+sudo journalctl -u ssh --no-pager | grep "Failed password" | tail -n 5
+sudo journalctl _COMM=sudo -n 5 --no-pager
 ```
 
-日志由 `logrotate` 按天或按大小轮转，所以会看到 `auth.log.1`、`auth.log.2.gz` 这类文件。查看压缩的历史日志用 `zcat` 或 `zgrep`：
+`/var/log` 下的文本日志由 `logrotate` 按天或按大小轮转，所以常会看到 `.1`、`.2.gz` 这类历史文件。查看压缩的历史日志无需先解压，直接用 `zcat` 或 `zgrep`：
 
 ```bash
-zgrep "Accepted password" /var/log/auth.log.2.gz
+zgrep "install " /var/log/dpkg.log.*.gz 2>/dev/null | tail -n 5
 ```
 
 `/var/www/html` 是 Apache 的默认站点根目录。装靶场时把源码解压到这里，浏览器访问 `http://127.0.0.1/` 就能打开。这个目录也常被当作文件上传的落地位置，排查 webshell 时优先看它：
@@ -322,7 +322,7 @@ ls /usr/share/seclists/Discovery/Web-Content/ | head
 
 ```bash
 gobuster dir -u http://target -w /usr/share/seclists/Discovery/Web-Content/common.txt
-dirb http://target /usr/share/seclists/Discovery/Web-Content/common.txt
+ffuf -u "http://target/FUZZ" -w /usr/share/seclists/Discovery/Web-Content/common.txt
 ```
 
 ### 3.2 脚本、模块与样本
@@ -473,23 +473,24 @@ sudo mount -o uid=$(id -u),gid=$(id -g),umask=022 /dev/sdb1 /mnt/usb
 
 ### 5.1 配置文件的加载顺序
 
-同一个别名写在三个不同文件里，效果可能完全不同，原因是加载时机不一样：
+Kali 2026 默认的交互式 Shell 是 `zsh`，而许多靶机和服务器仍默认用 `bash`。同一个别名写在不同配置文件里效果不同，根源在于加载时机和所属 Shell 不一样：
 
 | 文件 | 何时读取 | 典型用途 |
 | --- | --- | --- |
 | `/etc/profile` | 登录 shell 启动 | 全系统环境变量、PATH |
-| `/etc/bash.bashrc` | 交互式 shell 启动 | 全系统别名、提示符 |
-| `~/.profile` | 登录 shell，读一次 | 用户级环境变量，图形会话也读 |
-| `~/.bashrc` | 每个交互式 shell | 别名、函数、提示符、补全 |
-| `~/.bash_logout` | 退出登录 shell | 清理临时文件 |
+| `/etc/zsh/zshrc`、`/etc/bash.bashrc` | 交互式 zsh / bash 启动 | 全系统别名、提示符 |
+| `~/.zprofile`、`~/.profile` | 登录 shell，读一次 | 用户级环境变量 |
+| `~/.zshrc`（zsh）/ `~/.bashrc`（bash） | 每个交互式终端窗口 | 别名、函数、提示符、补全 |
+| `~/.zlogout`、`~/.bash_logout` | 退出登录 shell | 清理临时文件 |
 
-Debian 的 `~/.profile` 里通常有一段逻辑，检测到当前是 bash 就主动去读 `~/.bashrc`，这样图形终端和 ssh 登录都能拿到同样的别名。判断自己开的是哪种 shell：
+先确认当前终端运行的是哪个 Shell，以及是否为登录 shell：
 
 ```bash
-shopt -q login_shell && echo "登录 shell" || echo "非登录 shell"
+echo $SHELL
+[[ -o login ]] && echo "登录 shell" || echo "非登录 shell"
 ```
 
-`ssh 主机 '命令'` 这种非交互执行不会读 `~/.bashrc`，写在里面的别名和 PATH 都不会生效。脚本里因此要写绝对路径，或者显式 `source ~/.bashrc`，这是"手动能跑、放进脚本就报 command not found"的常见原因。
+`ssh 主机 '命令'` 这种非交互执行不会加载交互式配置文件，写在 `~/.zshrc` 或 `~/.bashrc` 里的别名都不会生效。脚本里因此要写命令原名或绝对路径，这是"终端里手动能跑、放进脚本就报 command not found"的常见原因。
 
 变量要传给子进程必须 `export`，只在当前 shell 有效的赋值不需要：
 
@@ -511,9 +512,9 @@ ls -la ~
 
 | 文件或目录 | 作用 |
 | --- | --- |
-| `~/.bashrc` | 交互式 bash 的配置，别名、提示符、环境变量 |
+| `~/.zshrc` / `~/.bashrc` | 交互式 zsh（Kali 默认）与 bash 的配置：别名、提示符、环境变量 |
 | `~/.profile` | 登录时加载，图形会话也会读 |
-| `~/.bash_history` | 历史命令，退出时写入 |
+| `~/.zsh_history` / `~/.bash_history` | 历史命令记录 |
 | `~/.ssh/` | 密钥、`known_hosts`、客户端配置 |
 | `~/.config/` | 遵循 XDG 规范的程序配置 |
 | `~/.local/` | 用户级程序数据，`~/.local/bin` 常在 PATH 里 |
@@ -527,21 +528,20 @@ chmod 600 ~/.ssh/id_rsa
 chmod 644 ~/.ssh/id_rsa.pub ~/.ssh/known_hosts
 ```
 
-别名写在 `~/.bashrc` 里才长期有效：
+在 Kali 默认的 `zsh` 下，自定义别名要写进 `~/.zshrc` 才长期有效（若切到 `bash` 则写 `~/.bashrc`）：
 
 ```bash
-echo "alias ll='ls -lah'" >> ~/.bashrc
-source ~/.bashrc
+echo "alias ll='ls -lah'" >> ~/.zshrc
+source ~/.zshrc
 ```
 
-`~/.bash_history` 默认在退出 shell 时才整体写入，所以异常断开的会话可能丢记录。想让命令实时落盘，可以在 `~/.bashrc` 里加：
+历史命令默认可能等会话退出才集中落盘，异常断开的终端会漏记。在 `zsh` 里确认开启实时追加写入，可在 `~/.zshrc` 中加入：
 
 ```bash
-shopt -s histappend
-PROMPT_COMMAND="history -a; $PROMPT_COMMAND"
+setopt INC_APPEND_HISTORY
 ```
 
-`HISTSIZE` 和 `HISTFILESIZE` 控制内存与文件里的条数，取证时这两个值决定了能看到多少历史。
+（在 `bash` 靶机上对应的写法则是 `shopt -s histappend` 配合 `PROMPT_COMMAND="history -a; $PROMPT_COMMAND"`。）`HISTSIZE` 和 `SAVEHIST`（bash 中为 `HISTFILESIZE`）控制内存与文件保留的条数，排查操作痕迹时这两个值决定了能看到多少历史。
 
 ---
 

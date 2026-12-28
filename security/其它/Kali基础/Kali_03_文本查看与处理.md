@@ -23,7 +23,7 @@ mkdir -m 700 private                 # 建目录的同时定权限
 
 `-p` 有两个作用：父目录不存在时一并创建，目标已存在时静默通过。脚本里反复执行 `mkdir -p` 是安全的，所以它比 `mkdir` 更常出现在自动化流程里，少了"先判断目录在不在"的分支。
 
-花括号由 bash 在调用 `mkdir` 之前展开，`textlab/{data,out,bak}` 会变成三个独立参数。它不要求这些目录已经存在，和通配符不是同一回事。
+花括号由当前 Shell 在调用 `mkdir` 之前展开，`textlab/{data,out,bak}` 会变成三个独立参数。它不要求这些目录已经存在，和通配符不是同一回事。
 
 目录的默认权限受 `umask` 影响，通常是 `755`。要固定结果就用 `-m`，或者在这一段脚本开头先 `umask 077`。建完直接进目录接着干活：
 
@@ -65,7 +65,7 @@ seq 1 5 > nums.txt                # 1 到 5 各占一行
 
 `>` 和 `>>` 的差别只有一点：`>` 先把文件清空再写，`>>` 从末尾接着写。第一次写入用 `>`，后续补充用 `>>`；反过来写，前面写好的内容会先被清掉。
 
-`echo` 是否解释 `\n` 取决于实现，bash 内建的 `echo` 默认原样输出，要加 `-e` 才生效；`printf` 的转义行为在各 shell 里一致。写脚本、造测试数据时统一用 `printf`，能少一类"在终端里对、放进脚本就不对"的问题。
+`echo` 是否解释 `\n` 取决于实现：Kali 默认的 `zsh` 内建 `echo` 会直接把 `\n` 解释为换行，而 `bash` 内建的 `echo` 默认原样输出（要加 `-e` 才生效）；`printf` 的转义行为则在各 shell 里完全一致。写脚本、造测试数据时统一用 `printf`，能少一类"在终端里对、放进 bash 脚本就不对"的问题。
 
 多行内容用 heredoc，比连写几条 `echo` 清楚：
 
@@ -109,14 +109,14 @@ head -n 2 access.log
 
 真实的 Apache combined 日志在状态码、字节数后面还跟着 referer 和 UA，字段不止十个；配置文件改过 `LogFormat` 之后，列的位置也会变。拿到一份陌生日志时，先 `head -n 1` 看一行、`awk '{print NF}'` 数一下字段数，再决定取第几列，比凭记忆写 `$9` 稳。
 
-造数据常用的两个生成器是 `seq` 和 `shuf`：前者出数字序列，后者打乱顺序或随机抽样。
+造数据常用的两个工具是 `seq` 和 `shuf`：前者出数字序列，后者打乱顺序或随机抽样。
 
 ```bash
 seq 1 1000 | shuf -n 20 > sample.txt   # 从 1 到 1000 里随机取 20 个
 openssl rand -hex 8 >> ids.txt         # 随机十六进制串，适合当 ID
 ```
 
-`$RANDOM` 是 bash 内建变量，范围 0 到 32767，做演示够用，不适用于需要真正不可预测性的场景。
+`$RANDOM` 是 zsh 与 bash 都支持的内置变量，范围 0 到 32767，做演示够用，不适用于需要真正不可预测性的场景。
 
 ### 1.5 用完清理
 
@@ -141,7 +141,7 @@ cmd > out.txt             # 覆盖 stdout
 cmd >> out.txt            # 追加 stdout
 cmd 2> err.txt            # 只把 stderr 写进文件
 cmd > all.txt 2>&1        # stdout 与 stderr 合并进一个文件
-cmd &> all.txt            # bash 简写，等价于上一行
+cmd &> all.txt            # zsh / bash 简写，等价于上一行
 cmd > /dev/null 2>&1      # 全部丢弃
 ```
 
@@ -165,14 +165,14 @@ grep -r "password" /etc | head
 
 管道连接的是前一条命令的标准输出和后一条命令的标准输入，`stderr` 不参与，仍然直接打在终端上。这就是 `grep -r /etc` 会刷出一屏 `Permission denied` 却又能正常出结果的原因，也是它必须配 `2>/dev/null` 的原因。
 
-管道里每一段都在子进程里执行，父 shell 读不到里面的变量：
+管道各段在子进程里执行，需要注意 `zsh` 和 `bash` 的一处行为差异：Kali 默认的 `zsh` 会把管道**最后一段**放在当前 shell 执行，而 `bash` 会把最后一段也放进子进程（导致父 shell 读不到变量）。要写跨 shell 稳妥的脚本，统一用 here-string：
 
 ```bash
-echo hello | read v; echo "v=$v"    # v 是空的
-read v <<< "hello"; echo "v=$v"     # here-string，v 才有值
+bash -c 'echo hello | read v; echo "v=$v"'   # bash 下 v 是空的（zsh 交互终端下会有值）
+read v <<< "hello"; echo "v=$v"              # here-string，zsh 与 bash 下 v 都有值
 ```
 
-`cmd1 | cmd2` 的退出码是 `cmd2` 的，`cmd1` 失败会被吞掉。脚本里要判断整条流水线，开头加 `set -o pipefail`；只想看第一段的退出码，用 `${PIPESTATUS[0]}`。
+`cmd1 | cmd2` 的退出码默认取最后一段 `cmd2` 的，`cmd1` 失败会被吞掉。脚本里要判断整条流水线，开头加 `set -o pipefail`；只想取第一段的退出码，在 `zsh` 里用 `${pipestatus[1]}`，在 `bash` 脚本里用 `${PIPESTATUS[0]}`。
 
 ### 2.3 回写原文件：临时文件加 mv
 
@@ -272,12 +272,12 @@ tail -c 1K file.txt          # 最后 1KB
 
 `tail -n +100` 常被忽略，它在"跳过表头、从正文开始处理"时很省事，比 `sed '1,99d'` 直观。
 
-实时跟踪日志有三个层次：
+实时跟踪日志有三个层次（Kali 2026 默认无 `/var/log/syslog`，可直接拿上面建好的 `access.log` 或 `/var/log/dpkg.log` 试）：
 
 ```bash
-tail -f /var/log/syslog        # 跟踪，但文件被轮转后会失效
-tail -F /var/log/syslog        # 跟踪并自动重开，日志轮转后仍有效
-less +F /var/log/syslog        # 跟踪模式，Ctrl+C 暂停后可翻页搜索
+tail -f access.log             # 跟踪，但文件被轮转替换后会失效
+tail -F access.log             # 跟踪并自动重开，日志轮转后仍有效
+less +F access.log             # 跟踪模式，Ctrl+C 暂停后可翻页搜索
 ```
 
 `-F` 等价于 `--follow=name --retry`，服务日志按天切割时用它才不断流。`less +F` 的优势是能随时回到浏览模式，往上翻找上下文，再按 `F` 回到跟踪。
@@ -409,7 +409,7 @@ cat /var/log/auth.log | grep "Failed password" | wc -l
 
 ![image-20261227215446141](https://cdn.jsdelivr.net/gh/eytfp/Bed/img/image-20261227215446141.png)
 
-`grep -v grep` 是为了去掉 `grep` 自己那一行。更干净的做法是用 `pgrep -af nginx`，或者 `ps aux | grep "[n]ginx"`，用方括号让匹配串本身不匹配自己。
+`grep -v grep` 是为了去掉 `grep` 自己那一行。更干净的做法是用 `pgrep -af nginx`，或者 `ps aux | grep "[n]ginx"`，用方括号让匹配串本身不匹配自己。（若在未装 `rsyslog` 的 Kali 2026 上统计 SSH 失败次数，第三条可换为 `sudo journalctl -u ssh --no-pager | grep "Failed password" | wc -l`。）
 
 `grep -q` 不输出内容，只用退出码表示是否匹配，脚本里判断条件用它：
 
@@ -757,7 +757,7 @@ grep -c "" file            # 按行计数，不依赖结尾换行
 
 **`grep` 搜不到明明存在的内容。** 检查三点：是否区分大小写（`-i`）、是否把正则元字符当字面量（`-F`）、文件是不是 UTF-16 或带 BOM（`file -i` 确认编码，必要时先 `iconv`）。
 
-**管道中间的退出码被吞掉。** `cmd | grep xxx` 的退出码是 `grep` 的，不是 `cmd` 的。脚本里要判断前一条是否失败，用 `set -o pipefail` 或 `${PIPESTATUS[0]}`。
+**管道中间的退出码被吞掉。** `cmd | grep xxx` 的退出码是 `grep` 的，不是 `cmd` 的。脚本里要判断前一条是否失败，用 `set -o pipefail`，或读取管道状态数组（zsh 用 `${pipestatus[1]}`，bash 用 `${PIPESTATUS[0]}`）。
 
 ---
 
@@ -784,12 +784,12 @@ dos2unix script.sh          # 去掉 CRLF
 
 ### 14.1 压缩日志
 
-轮转过的日志大多是 `.gz`，解压再查是浪费。`z` 系列命令直接读压缩文件：
+轮转过的日志大多是 `.gz`，解压再查是浪费。`z` 系列命令直接读压缩文件（本机可拿 `/var/log/dpkg.log.*.gz` 或归档的 `access.log` 测试，装有 `rsyslog` 的机器同理可查 `auth.log.*.gz`）：
 
 ```bash
-zgrep "Failed password" /var/log/auth.log.*.gz
-zcat /var/log/syslog.1.gz | tail -n 50
-zless /var/log/syslog.2.gz
+zgrep "install " /var/log/dpkg.log.*.gz 2>/dev/null | tail -n 5
+zcat /var/log/dpkg.log.1.gz 2>/dev/null | tail -n 20
+zless /var/log/dpkg.log.1.gz
 zcat access.log.*.gz | awk '{print $1}' | sort | uniq -c | sort -nr | head
 ```
 
